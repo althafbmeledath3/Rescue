@@ -58,6 +58,7 @@ urlpatterns = [
         name="password_reset_complete",
     ),
     path("change_password/", views.change_password, name="change_password"),
+    path("upload-emergency-video/", views.upload_emergency_video, name="upload_emergency_video"),
     path("check_username", views.check_username, name="check_username"),
     path("check_email", views.check_email, name="check_email"),
 ]

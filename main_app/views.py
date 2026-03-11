@@ -1,3 +1,61 @@
+from django.views.decorators.csrf import csrf_exempt
+from django.http import JsonResponse
+import os
+from django.conf import settings
+from django.utils import timezone
+
+@csrf_exempt
+def upload_emergency_video(request):
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Invalid request method'}, status=405)
+    video_file = request.FILES.get('video')
+    latitude = request.POST.get('latitude')
+    longitude = request.POST.get('longitude')
+    if not video_file or not latitude or not longitude:
+        return JsonResponse({'success': False, 'error': 'Missing data'}, status=400)
+    try:
+        # Save video to MEDIA_ROOT/emergency_videos/
+        save_dir = os.path.join(settings.MEDIA_ROOT, 'emergency_videos')
+        os.makedirs(save_dir, exist_ok=True)
+        timestamp = timezone.now().strftime('%Y%m%d_%H%M%S')
+        filename = f"emergency_{timestamp}_{latitude}_{longitude}.webm"
+        file_path = os.path.join(save_dir, filename)
+        with open(file_path, 'wb+') as destination:
+            for chunk in video_file.chunks():
+                destination.write(chunk)
+
+        # Send email to all emergency contacts with video and location
+        from django.core.mail import EmailMessage
+        from .models import contact
+        from django.contrib.auth.models import User
+        # Try to get user from session if authenticated
+        user = request.user if request.user.is_authenticated else None
+        contacts = contact.objects.filter(user=user) if user else []
+        recipient_list = [c.email for c in contacts]
+        # If no user or no contacts, fallback: send to all contacts in DB (optional, or skip)
+        if not recipient_list:
+            recipient_list = [c.email for c in contact.objects.all()]
+
+        subject = "EMERGENCY: Video & Live Location!"
+        location_link = f"http://www.google.com/maps/place/{latitude},{longitude}"
+        body = f"I am in danger, please help me! My location: {location_link}\nVideo attached."
+
+        try:
+            email = EmailMessage(
+                subject,
+                body,
+                getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+                recipient_list,
+            )
+            with open(file_path, 'rb') as f:
+                email.attach(filename, f.read(), 'video/webm')
+            email.send(fail_silently=False)
+        except Exception as e:
+            return JsonResponse({'success': False, 'error': f'Video saved but email failed: {str(e)}'}, status=500)
+
+        return JsonResponse({'success': True, 'message': 'Video and location sent to emergency contacts'})
+    except Exception as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
 def delete_account(request, username):
     try:
         user = User.objects.get(username=username)
@@ -194,36 +252,24 @@ def emergency(request):
         except Exception as e:
             return JsonResponse({"success": False, "error": str(e)})
 
+        from django.core.mail import send_mail
+        from django.conf import settings
         contacts = contact.objects.filter(user=request.user)
-        import smtplib
-        from email.mime.text import MIMEText
-        from email.mime.multipart import MIMEMultipart
-
         subject = "EMERGENCY: I am in danger!"
         location_link = f"http://www.google.com/maps/place/{lat},{lng}"
         body = f"I am in danger, please help me! My location: {location_link}"
-
-        EMAIL_HOST = 'smtp.gmail.com'
-        EMAIL_HOST_USER = 'mariyaann894@gmail.com'
-        EMAIL_HOST_PASSWORD = 'auru ctjv zfqo shni'
-        EMAIL_PORT = 587
-
-        all_sent = True
-        for c in contacts:
-            msg = MIMEMultipart()
-            msg['From'] = EMAIL_HOST_USER
-            msg['To'] = c.email
-            msg['Subject'] = subject
-            msg.attach(MIMEText(body, 'plain'))
-            try:
-                server = smtplib.SMTP(EMAIL_HOST, EMAIL_PORT)
-                server.starttls()
-                server.login(EMAIL_HOST_USER, EMAIL_HOST_PASSWORD)
-                server.sendmail(EMAIL_HOST_USER, c.email, msg.as_string())
-                server.quit()
-            except Exception as e:
-                all_sent = False
-        return JsonResponse({"success": all_sent})
+        recipient_list = [c.email for c in contacts]
+        try:
+            send_mail(
+                subject,
+                body,
+                settings.DEFAULT_FROM_EMAIL,
+                recipient_list,
+                fail_silently=False,
+            )
+            return JsonResponse({"success": True})
+        except Exception as e:
+            return JsonResponse({"success": False, "error": str(e)})
     else:
         return render(request, "main_app/emergency.html")
     

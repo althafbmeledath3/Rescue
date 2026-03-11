@@ -151,7 +151,7 @@ else:
     STATIC_ROOT = os.path.join(BASE_DIR + "/main_app/", "static")
 
 
-MEDIA_ROOT = [os.path.join(BASE_DIR + "/main_app/", "media")]
+MEDIA_ROOT = os.path.join(BASE_DIR + "/main_app/", "media")
 
 
 # SMTP Configuration
@@ -159,9 +159,9 @@ EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = "smtp.gmail.com"
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
-EMAIL_HOST_USER = "youremailid"  # eg : rescue@gmail.com
-EMAIL_HOST_PASSWORD = "youremailpassword"  # eg : 213@Hupo34$19wed
-DEFAULT_FROM_EMAIL = "youremailid"
+EMAIL_HOST_USER = "althafbmeledath3@gmail.com"
+EMAIL_HOST_PASSWORD = "tiou yypm egqy byeo"
+DEFAULT_FROM_EMAIL = "althafbmeledath3@gmail.com"
 
 
 # AUTHENTICATION SETUP

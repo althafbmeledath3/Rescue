@@ -52,140 +52,183 @@
 </span>
         </div>
         <div style="text-align:center; margin-top:40px; display:flex; flex-direction:column; align-items:center; gap:18px;">
-            <button id="emergency-btn" class="btn btn-danger btn-lg" style="margin-bottom:8px;">Send Emergency Alert</button>
-            <span id="emergency-loading" style="display:none; margin-left:12px; vertical-align:middle;">
-                <span class="spinner-border spinner-border-sm text-danger" role="status" aria-hidden="true"></span>
-            </span>
-            <!-- <button id="record-video-btn" class="btn btn-warning btn-lg" style="background:#ff9800; color:#fff; font-weight:bold;"></button> -->
-            <button id="view-video-btn" class="btn btn-info btn-lg" style="display:none; margin-top:8px;"></button>
-            <video id="recorded-video" style="display:none; margin-top:16px; max-width:95vw; border:2px solid #d93025; border-radius:8px; background:#000;" controls></video>
+                        <!-- <button id="emergency-btn" class="btn btn-danger btn-lg" style="margin-bottom:8px;">Send Emergency Alert</button> -->
+                        <span id="emergency-loading" style="display:none; margin-left:12px; vertical-align:middle;">
+                                <span class="spinner-border spinner-border-sm text-danger" role="status" aria-hidden="true"></span>
+                        </span>
+                        <!-- Emergency Video Workflow UI -->
+                        <div id="emergency-video-section" style="margin-top:2em;">
+                            <button id="record-video-btn" class="btn btn-warning btn-lg" type="button">Record Emergency Video (15s)</button>
+                            <video id="video-preview" controls style="display:none; width:100%; max-width:400px; margin-top:1em;"></video>
+                            <div style="margin-top:1em;">
+                                <button id="view-video-btn" class="btn btn-info btn-lg" type="button" style="display:none;">View Video</button>
+                                <button id="send-video-btn" class="btn btn-success btn-lg" type="button" style="display:none;">Send Video + Live Location</button>
+                            </div>
+                            <div id="emergency-video-message" style="color:red; margin-top:1em;"></div>
+                        </div>
         </div>
     </div>
 
-    <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        // Video recording logic
-        let mediaRecorder;
-        let recordedChunks = [];
-        let videoBlob = null;
-        const recordBtn = document.getElementById('record-video-btn');
-        const viewBtn = document.getElementById('view-video-btn');
-        const videoElem = document.getElementById('recorded-video');
 
-        // Try to restore video from sessionStorage
-        if (window.sessionStorage.getItem('emergency_video')) {
-            videoBlob = new Blob([new Uint8Array(JSON.parse(window.sessionStorage.getItem('emergency_video')))], {type:'video/webm'});
-            viewBtn.style.display = 'inline-block';
-        }
+        <script>
+        // Emergency Video Workflow JS
+        (function() {
+            // Elements
+            const recordBtn = document.getElementById('record-video-btn');
+            const viewBtn = document.getElementById('view-video-btn');
+            const sendBtn = document.getElementById('send-video-btn');
+            const videoPreview = document.getElementById('video-preview');
+            const messageDiv = document.getElementById('emergency-video-message');
 
-        if (recordBtn) {
-            recordBtn.onclick = async function() {
+            // State
+            let mediaStream = null;
+            let mediaRecorder = null;
+            let recordedChunks = [];
+            let videoBlob = null;
+
+            // Helper: Get CSRF token from cookies
+            function getCSRFToken() {
+                const name = 'csrftoken';
+                const cookies = document.cookie.split(';');
+                for (let cookie of cookies) {
+                    cookie = cookie.trim();
+                    if (cookie.startsWith(name + '=')) {
+                        return decodeURIComponent(cookie.substring(name.length + 1));
+                    }
+                }
+                return '';
+            }
+
+            // UI helpers
+            function showMessage(msg, isError = true) {
+                messageDiv.textContent = msg;
+                messageDiv.style.color = isError ? 'red' : 'green';
+            }
+            function clearMessage() {
+                messageDiv.textContent = '';
+            }
+
+            // Button: Record Emergency Video
+            recordBtn.addEventListener('click', async function() {
+                clearMessage();
                 if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                    showToast('Camera not supported on this device/browser.');
+                    showMessage('Camera/microphone not supported in this browser.');
                     return;
                 }
                 try {
-                    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-                    recordedChunks = [];
-                    mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
-                    mediaRecorder.ondataavailable = function(e) {
-                        if (e.data.size > 0) recordedChunks.push(e.data);
-                    };
-                    mediaRecorder.onstop = function() {
-                        videoBlob = new Blob(recordedChunks, { type: 'video/webm' });
-                        // Store in sessionStorage as array buffer (for demo, not persistent)
-                        videoBlob.arrayBuffer().then(buf => {
-                            window.sessionStorage.setItem('emergency_video', JSON.stringify(Array.from(new Uint8Array(buf))));
-                            viewBtn.style.display = 'inline-block';
-                        });
-                        showToast('Recording complete!');
-                        stream.getTracks().forEach(track => track.stop());
-                    };
-                    mediaRecorder.start();
-                    showToast('Recording started (max 15s)...');
-                    setTimeout(() => {
-                        if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-                    }, 15000);
+                    mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
                 } catch (err) {
-                    showToast('Camera access denied or error: ' + err.message);
-                }
-            };
-        }
-
-        if (viewBtn) {
-            viewBtn.onclick = function() {
-                if (!videoBlob && window.sessionStorage.getItem('emergency_video')) {
-                    videoBlob = new Blob([new Uint8Array(JSON.parse(window.sessionStorage.getItem('emergency_video')))], {type:'video/webm'});
-                }
-                if (videoBlob) {
-                    videoElem.src = URL.createObjectURL(videoBlob);
-                    videoElem.style.display = 'block';
-                    videoElem.play();
-                }
-            };
-        }
-
-        function showToast(msg) {
-            let toast = document.createElement('div');
-            toast.innerText = msg;
-            toast.style.position = 'fixed';
-            toast.style.bottom = '30px';
-            toast.style.left = '50%';
-            toast.style.transform = 'translateX(-50%)';
-            toast.style.background = '#28a745';
-            toast.style.color = 'white';
-            toast.style.padding = '16px 32px';
-            toast.style.borderRadius = '8px';
-            toast.style.zIndex = 9999;
-            document.body.appendChild(toast);
-            setTimeout(() => toast.remove(), 3500);
-        }
-
-        const emergencyBtn = document.getElementById('emergency-btn');
-        const emergencyLoading = document.getElementById('emergency-loading');
-        if (emergencyBtn) {
-            emergencyBtn.onclick = function() {
-                if (!navigator.geolocation) {
-                    showToast('Geolocation is not supported by your browser');
+                    showMessage('Permission denied or device unavailable.');
                     return;
                 }
-                if (emergencyLoading) emergencyLoading.style.display = 'inline-block';
-                emergencyBtn.disabled = true;
-                navigator.geolocation.getCurrentPosition(function(pos) {
-                    fetch('/emergency/', {
+
+                recordedChunks = [];
+                try {
+                    mediaRecorder = new MediaRecorder(mediaStream, { mimeType: 'video/webm' });
+                } catch (err) {
+                    showMessage('Recording not supported: ' + err.message);
+                    return;
+                }
+
+                mediaRecorder.ondataavailable = function(e) {
+                    if (e.data && e.data.size > 0) {
+                        recordedChunks.push(e.data);
+                    }
+                };
+                mediaRecorder.onerror = function(e) {
+                    showMessage('Recording error: ' + e.error.message);
+                };
+                mediaRecorder.onstop = function() {
+                    videoBlob = new Blob(recordedChunks, { type: 'video/webm' });
+                    // Clean up media stream
+                    if (mediaStream) {
+                        mediaStream.getTracks().forEach(track => track.stop());
+                        mediaStream = null;
+                    }
+                };
+
+                try {
+                    mediaRecorder.start();
+                } catch (err) {
+                    showMessage('Failed to start recording: ' + err.message);
+                    return;
+                }
+
+                recordBtn.style.display = 'none';
+                viewBtn.style.display = 'inline-block';
+                sendBtn.style.display = 'inline-block';
+                showMessage('Recording... (15 seconds)', false);
+
+                setTimeout(() => {
+                    if (mediaRecorder && mediaRecorder.state === 'recording') {
+                        mediaRecorder.stop();
+                        showMessage('Recording complete. You can view or send the video.', false);
+                    }
+                }, 15000);
+            });
+
+            // Button: View Video
+            viewBtn.addEventListener('click', function() {
+                clearMessage();
+                if (!videoBlob) {
+                    showMessage('No video recorded yet.');
+                    return;
+                }
+                const videoURL = URL.createObjectURL(videoBlob);
+                videoPreview.src = videoURL;
+                videoPreview.style.display = 'block';
+                videoPreview.load();
+                videoPreview.play();
+            });
+
+            // Button: Send Video + Live Location
+            sendBtn.addEventListener('click', function() {
+                clearMessage();
+                if (!videoBlob) {
+                    showMessage('No video recorded to send.');
+                    return;
+                }
+                if (!navigator.geolocation) {
+                    showMessage('Geolocation not supported.');
+                    return;
+                }
+                showMessage('Getting location...', false);
+
+                navigator.geolocation.getCurrentPosition(function(position) {
+                    const formData = new FormData();
+                    formData.append('video', videoBlob, 'emergency.webm');
+                    formData.append('latitude', position.coords.latitude);
+                    formData.append('longitude', position.coords.longitude);
+
+                    fetch('/upload-emergency-video/', {
                         method: 'POST',
+                        body: formData,
                         headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRFToken': '{{ csrf_token }}'
-                        },
-                        body: JSON.stringify({
-                            lat: pos.coords.latitude,
-                            lng: pos.coords.longitude
-                        })
-                    })
-                    .then(r => r.json())
-                    .then(data => {
-                        if (emergencyLoading) emergencyLoading.style.display = 'none';
-                        emergencyBtn.disabled = false;
-                        if (data.success) {
-                            showToast('Emergency alert sent!');
-                        } else {
-                            showToast('Failed to send alert: ' + (data.error || 'Unknown error'));
+                            'X-CSRFToken': getCSRFToken()
                         }
                     })
-                    .catch(() => {
-                        if (emergencyLoading) emergencyLoading.style.display = 'none';
-                        emergencyBtn.disabled = false;
-                        showToast('Failed to send alert');
+                    .then(response => {
+                        if (!response.ok) throw new Error('Upload failed');
+                        return response.json ? response.json() : response.text();
+                    })
+                    .then(data => {
+                        showMessage('Video and location sent successfully!', false);
+                        // Optionally reset UI here
+                    })
+                    .catch(err => {
+                        showMessage('Failed to send: ' + err.message);
                     });
-                }, function() {
-                    if (emergencyLoading) emergencyLoading.style.display = 'none';
-                    emergencyBtn.disabled = false;
-                    showToast('Location permission denied');
+                }, function(error) {
+                    showMessage('Location error: ' + error.message);
+                }, {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
                 });
-            };
-        }
-    });
+            });
+        })();
+
+        // ...existing code for emergency alert button...
     </script>
 </body>
 
